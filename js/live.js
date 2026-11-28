@@ -45,20 +45,36 @@ async function all(q) {
 }
 
 // ---------- reads ----------
-export async function fetchAll(me) {
-  const since = Date.now() - 45 * 24 * 3600 * 1000;
-  const [profiles, groups, members, events, messages] = await Promise.all([
+export const WINDOW_MS = 45 * 24 * 3600 * 1000;
+
+/** People and groups. Always fetched in full: it's only a handful of rows. */
+export async function fetchMeta() {
+  const [profiles, groups, members] = await Promise.all([
     all(() => sb.from('profiles').select('id,name,hue')),
     all(() => sb.from('groups').select('id,name,code').order('created_at')),
     all(() => sb.from('group_members').select('group_id,user_id,joined_at').order('joined_at')),
-    all(() => sb.from('events').select('id,user_id,type,ts,day,data').gte('ts', since).order('ts')),
-    all(() => sb.from('messages').select('id,thread,sender,text,quote,ts').gte('ts', since).order('ts')),
   ]);
   const users = Object.fromEntries(profiles.map((p) => [p.id, p]));
   const gs = groups.map((g) => ({ ...g, members: members.filter((m) => m.group_id === g.id).map((m) => m.user_id) }));
-  const evs = {};
-  for (const r of events) (evs[r.user_id] ||= []).push(toEvent(r));
-  return { users, groups: gs, events: evs, messages: messages.map(toMsg) };
+  return { users, groups: gs };
+}
+
+/**
+ * Study events and messages. With `since` (a server timestamp), only rows the
+ * server received after it; without, the last 45 days.
+ * `newest` is the latest server timestamp seen, to use as the next `since`.
+ */
+export async function fetchRows(since = null) {
+  const ev = () => sb.from('events').select('id,user_id,type,ts,day,data,created_at');
+  const ms = () => sb.from('messages').select('id,thread,sender,text,quote,ts,created_at');
+  const cutoff = Date.now() - WINDOW_MS;
+  const [events, messages] = await Promise.all([
+    all(() => (since ? ev().gt('created_at', since) : ev().gte('ts', cutoff)).order('created_at')),
+    all(() => (since ? ms().gt('created_at', since) : ms().gte('ts', cutoff)).order('created_at')),
+  ]);
+  let newest = null;
+  for (const r of [...events, ...messages]) if (!newest || r.created_at > newest) newest = r.created_at;
+  return { events: events.map(toEvent), messages: messages.map(toMsg), newest };
 }
 
 // ---------- writes (called from the outbox, retried until they succeed) ----------
@@ -105,6 +121,6 @@ export function subscribe(cb) {
     .on('postgres_changes', { event: '*', schema: 'public', table: 'group_members' }, () => cb({ kind: 'groups' }))
     .on('postgres_changes', { event: '*', schema: 'public', table: 'groups' }, () => cb({ kind: 'groups' }))
     .subscribe();
-  // Catch up after the phone wakes up or the connection drops.
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') cb({ kind: 'groups' }); });
+  // Catch up after the phone wakes up or the connection drops (new rows only).
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') cb({ kind: 'catchup' }); });
 }

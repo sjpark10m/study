@@ -1,4 +1,5 @@
 import { dayKey, dayStart, dayEnd, canEndDay, buildDay, totals, pomodoro, dayExcuses, MIN, HOUR } from '../js/core.js';
+import { mergeRows, sameMembership, sinceWithOverlap } from '../js/merge.js';
 
 const results = [];
 function test(name, fn) {
@@ -113,6 +114,50 @@ test('pomodoro: counts study only, rolls over after a full block, resumes after 
   eq(pomodoro(d, at(2026, 11, 23, 9, 51)).due, true);
   // paused while the break sheet is open
   eq(pomodoro(d, at(2026, 11, 23, 9, 51), at(2026, 11, 23, 9, 40)).done / MIN, 40);
+});
+
+// ---------- live sync merging ----------
+const W = 45 * 24 * 3600 * 1000;
+const NOW = at(2026, 11, 28, 12);
+const st = (events = {}, messages = []) => ({ events, messages, watermark: null, lastFull: null });
+const E = (id, user_id, ts) => ({ id, user_id, type: 'session_start', ts, day: dayKey(ts) });
+
+test('incremental merge adds new rows and updates edited ones, no duplicates', () => {
+  const s = st({ a: [E('1', 'a', NOW - HOUR)] }, [{ id: 'm1', ts: NOW - HOUR }]);
+  s.watermark = '2026-11-28T10:00:00Z';
+  mergeRows(s, { events: [{ ...E('1', 'a', NOW - HOUR), type: 'session_end' }, E('2', 'b', NOW)], messages: [{ id: 'm1', ts: 1 }, { id: 'm2', ts: NOW }], newest: '2026-11-28T11:00:00Z' }, { full: false, now: NOW, windowMs: W });
+  eq(s.events.a.map((e) => e.type), ['session_end']);
+  eq(s.events.b.map((e) => e.id), ['2']);
+  eq(s.messages.map((m) => m.id), ['m1', 'm2']);
+  eq(s.watermark, '2026-11-28T11:00:00Z');
+  eq(s.lastFull, null);
+});
+
+test('incremental merge with nothing new keeps the watermark', () => {
+  const s = st();
+  s.watermark = '2026-11-28T10:00:00Z';
+  mergeRows(s, { events: [], messages: [], newest: null }, { full: false, now: NOW, windowMs: W });
+  eq(s.watermark, '2026-11-28T10:00:00Z');
+});
+
+test('full merge replaces the 45-day window but keeps older history and unsent rows', () => {
+  const old = E('old', 'a', NOW - 60 * 24 * HOUR);
+  const stale = E('stale', 'a', NOW - HOUR); // deleted on the server
+  const unsent = E('unsent', 'me', NOW - MIN);
+  const s = st({ a: [old, stale], me: [unsent] }, [{ id: 'oldm', ts: NOW - 60 * 24 * HOUR }, { id: 'gone', ts: NOW - HOUR }]);
+  mergeRows(s, { events: [E('fresh', 'a', NOW)], messages: [{ id: 'new', ts: NOW }], newest: '2026-11-28T12:00:00Z' }, { full: true, now: NOW, windowMs: W, pendingIds: new Set(['unsent']) });
+  eq(s.events.a.map((e) => e.id), ['old', 'fresh']);
+  eq(s.events.me.map((e) => e.id), ['unsent']);
+  eq(s.messages.map((m) => m.id), ['oldm', 'new']);
+  eq(s.lastFull, NOW);
+});
+
+test('membership check and overlap', () => {
+  eq(sameMembership([{ id: 'g', members: ['a', 'b'] }], [{ id: 'g', members: ['b', 'a'] }]), true);
+  eq(sameMembership([{ id: 'g', members: ['a', 'b'] }], [{ id: 'g', members: ['a'] }]), false);
+  eq(sinceWithOverlap('2026-11-28T10:00:00.000Z'), '2026-11-28T09:59:00.000Z');
+  eq(sinceWithOverlap(null), null);
+  eq(sinceWithOverlap('2026-11-28T19:35:45.393824+00:00'), '2026-11-28T19:34:45.393Z');
 });
 
 const el = document.getElementById('out');

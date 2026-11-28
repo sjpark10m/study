@@ -5,6 +5,7 @@
 //    and friends' changes arrive in real time.
 import { dayKey, buildDay } from './core.js';
 import * as demo from './demo.js';
+import { mergeRows, sameMembership, sinceWithOverlap } from './merge.js';
 
 const KEYS = { demo: 'studygroup.v1', live: 'studygroup.live.v1' };
 const listeners = new Set();
@@ -49,19 +50,26 @@ export async function loadLive(liveModule, userId) {
   flush();
 }
 
-/** Re-fetch everything from the server (on start, and when groups change). */
-export async function sync() {
-  const data = await live.fetchAll(S.me);
-  S.users = data.users;
-  S.groups = data.groups;
-  // keep my not-yet-sent events
-  const pendingIds = new Set(S.outbox.filter((o) => o.t === 'ev').map((o) => o.ev.id));
-  const mine = (S.events[S.me] || []).filter((e) => pendingIds.has(e.id));
-  S.events = data.events;
-  S.events[S.me] = [...(S.events[S.me] || []).filter((e) => !pendingIds.has(e.id)), ...mine];
-  const pendingMsgs = new Set(S.outbox.filter((o) => o.t === 'msg').map((o) => o.m.id));
-  S.messages = [...data.messages.filter((m) => !pendingMsgs.has(m.id)), ...S.messages.filter((m) => pendingMsgs.has(m.id))];
-  emit();
+/**
+ * Catch up with the server. Normally downloads only rows that arrived since
+ * the last sync. Re-downloads the full 45 days once a day, when asked, or when
+ * someone joins or leaves a group (to get a newcomer's history).
+ */
+let syncing = null;
+export function sync(full = false) {
+  if (syncing) return syncing.then(() => (full ? sync(true) : undefined));
+  syncing = (async () => {
+    const now = Date.now();
+    const meta = await live.fetchMeta();
+    if (!S.lastFull || !S.watermark || now - S.lastFull > 24 * 3600 * 1000 || !sameMembership(meta.groups, S.groups)) full = true;
+    const rows = await live.fetchRows(full ? null : sinceWithOverlap(S.watermark));
+    S.users = meta.users;
+    S.groups = meta.groups;
+    const pendingIds = new Set(S.outbox.map((o) => o.ev?.id || o.m?.id).filter(Boolean));
+    mergeRows(S, rows, { full, now, windowMs: live.WINDOW_MS, pendingIds });
+    emit();
+  })().finally(() => { syncing = null; });
+  return syncing;
 }
 
 function onRemote(change) {
@@ -76,6 +84,9 @@ function onRemote(change) {
   } else if (change.kind === 'profile') {
     S.users[change.p.id] = { ...(S.users[change.p.id] || {}), ...change.p };
   } else if (change.kind === 'groups') {
+    sync(true).catch(() => {});
+    return;
+  } else if (change.kind === 'catchup') {
     sync().catch(() => {});
     return;
   }
