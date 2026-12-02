@@ -156,8 +156,21 @@ function started() {
   try { strict.sync(myLast); strict.checkReturn(); } catch (e) { console.error('strict mode failed', e); }
 }
 
+// iOS can leave the page shifted after the keyboard closes or the phone rotates; snap it back.
+function pinPage() {
+  const reset = () => {
+    if (document.activeElement?.matches?.('input, textarea')) return;
+    if (window.scrollY || window.scrollX || document.documentElement.scrollTop) window.scrollTo(0, 0);
+  };
+  document.addEventListener('focusout', () => setTimeout(reset, 120));
+  window.addEventListener('orientationchange', () => setTimeout(reset, 300));
+  window.visualViewport?.addEventListener('resize', reset);
+  window.addEventListener('scroll', reset, { passive: true });
+}
+
 async function boot() {
   app = document.getElementById('app');
+  pinPage();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
   try { strict.init(); } catch (e) { console.error('strict mode failed to start', e); }
 

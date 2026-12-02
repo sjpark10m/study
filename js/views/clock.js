@@ -36,6 +36,7 @@ export function excuseText(x) {
 
 /** Render the clock + readout + excuse list into `root`. Returns { update } */
 export function mountTrackClock(root, userId, key, { compactList = false } = {}) {
+  root.classList.add('tc');
   root.innerHTML = `
     <svg class="tclock" viewBox="0 0 220 220" width="290" height="290" role="img" aria-label="Clock replay of the day">
       <circle cx="${C}" cy="${C}" r="${R_FACE}" fill="none" stroke="var(--line-2)" stroke-width="1"/>

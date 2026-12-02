@@ -69,5 +69,22 @@ export function toast(text, ms = 3200) {
   setTimeout(() => t.remove(), ms);
 }
 
+/** Keep a swipe pager on the same page when the screen size changes (e.g. rotating the phone). */
+export function keepPage(pager, onChange) {
+  let index = 0;
+  pager.addEventListener('scroll', () => {
+    const i = Math.round(pager.scrollLeft / Math.max(1, pager.clientWidth));
+    if (i !== index) { index = i; onChange?.(i); }
+  }, { passive: true });
+  const realign = () => {
+    if (!pager.isConnected) { window.removeEventListener('resize', realign); return; }
+    pager.style.scrollSnapType = 'none';
+    pager.scrollLeft = index * pager.clientWidth;
+    requestAnimationFrame(() => { pager.style.scrollSnapType = ''; });
+  };
+  window.addEventListener('resize', realign);
+  return { go: (i) => pager.scrollTo({ left: i * pager.clientWidth, behavior: 'smooth' }), index: () => index };
+}
+
 export const $ = (root, sel) => root.querySelector(sel);
 export const $$ = (root, sel) => [...root.querySelectorAll(sel)];

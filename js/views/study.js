@@ -1,7 +1,7 @@
 // Study screen + digital clock page.
 import * as store from '../store.js';
 import { pomodoro, totals, canEndDay, fmtDur, fmtTime, MIN, dayExcuses } from '../core.js';
-import { esc, avatar, ringFor, sheet, toast, icon } from '../ui.js';
+import { esc, avatar, ringFor, sheet, toast, icon, keepPage } from '../ui.js';
 import { openPersonDay } from './clock.js';
 import { openExcuse } from './excuse.js';
 import { openDaySummary } from './summary.js';
@@ -22,18 +22,14 @@ export function render(root) {
   const pager = root.querySelector('.pager');
   const dots = root.querySelectorAll('.dots span');
   document.body.dataset.page = 'study';
-  pager.addEventListener('scroll', () => {
-    const i = Math.round(pager.scrollLeft / pager.clientWidth);
+  const nav = keepPage(pager, (i) => {
     dots.forEach((d, j) => d.classList.toggle('on', i === j));
     document.body.dataset.page = i ? 'clock' : 'study';
     const dotsEl = root.querySelector('.dots');
     if (dotsEl) dotsEl.style.background = i ? '#000' : '';
-  }, { passive: true });
-  // keyboard / click support for Mac
-  root.querySelector('.dots').addEventListener('click', () => {
-    const i = Math.round(pager.scrollLeft / pager.clientWidth);
-    pager.scrollTo({ left: (1 - i) * pager.clientWidth, behavior: 'smooth' });
   });
+  // click support for Mac
+  root.querySelector('.dots').addEventListener('click', () => nav.go(1 - nav.index()));
   drawStudy(root.querySelector('.studyp'));
   tick(root);
 }
@@ -81,8 +77,8 @@ function drawStudy(el) {
     ${groups.length > 1 ? `<div class="tabs">${groups.map((x) => `<button class="tab ${x.id === selGroup ? 'on' : ''}" data-g="${x.id}">${esc(x.name)}</button>`).join('')}</div>` : groups.length ? `<p class="small muted" style="text-align:center;margin:0 0 18px">${esc(g.name)}</p>` : ''}
     <p class="status-label">${esc(label)}</p>
     <p class="big-timer num" ${d.state === 'none' || d.state === 'ended' ? 'style="font-size:40px"' : ''}>${timer}</p>
-    ${d.state !== 'none' ? `<p class="small muted" style="text-align:center;margin:-14px 0 20px">Today: ${fmtDur(t.study)} studied · ${fmtDur(t.break)} on breaks${t.off ? ' · ' + fmtDur(t.off) + ' off' : ''}</p>` : ''}
-    ${d.state === 'off' ? `<div style="display:flex;justify-content:center;margin:-8px 0 22px"><button class="note" data-mynote style="max-width:260px;height:auto;font-size:13px;white-space:normal">${esc(d.note || 'Add a note for your group')}</button></div>` : ''}
+    ${d.state !== 'none' ? `<p class="small muted today-line">Today: ${fmtDur(t.study)} studied · ${fmtDur(t.break)} on breaks${t.off ? ' · ' + fmtDur(t.off) + ' off' : ''}</p>` : ''}
+    ${d.state === 'off' ? `<div class="mynote-wrap"><button class="note" data-mynote style="max-width:260px;height:auto;font-size:13px;white-space:normal">${esc(d.note || 'Add a note for your group')}</button></div>` : ''}
     ${showPomo ? `<div class="pomo"><div class="row"><span class="muted">${icon('clock')} Pomodoro guide · 50/10</span><span data-tick="pomo" style="font-weight:600"></span></div><div class="bar"><div data-tick="pomobar"></div></div><p class="tiny faint" style="margin:6px 0 0" data-tick="pomosub"></p></div>` : ''}
     <div class="members">${members.map((id) => {
       const u = store.user(id);

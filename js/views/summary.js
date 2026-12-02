@@ -2,7 +2,7 @@
 // friend's day (their tracking clock and whether they're still studying).
 import * as store from '../store.js';
 import { totals, dayExcuses, fmtDur, fmtTime, fmtDayLong } from '../core.js';
-import { esc, avatar, ringFor, colorFor, full, icon } from '../ui.js';
+import { esc, avatar, ringFor, colorFor, full, icon, keepPage } from '../ui.js';
 import { mountTrackClock, excuseLabel, excuseText } from './clock.js';
 import { openExcuse } from './excuse.js';
 
@@ -70,11 +70,8 @@ export function openDaySummary(key, { only = null } = {}) {
     onMount: (el) => {
       const pager = el.querySelector('.pager');
       const dots = el.querySelectorAll('.dots span');
-      pager.addEventListener('scroll', () => {
-        const i = Math.round(pager.scrollLeft / pager.clientWidth);
-        dots.forEach((d, j) => d.classList.toggle('on', i === j));
-      }, { passive: true });
-      dots.forEach((d, i) => d.addEventListener('click', () => pager.scrollTo({ left: i * pager.clientWidth, behavior: 'smooth' })));
+      const nav = keepPage(pager, (i) => dots.forEach((d, j) => d.classList.toggle('on', i === j)));
+      dots.forEach((d, i) => d.addEventListener('click', () => nav.go(i)));
       const mine = store.day(store.meId(), key);
       const ex = dayExcuses(mine);
       el.querySelectorAll('[data-mine] [data-x]').forEach((b) => b.addEventListener('click', () => openExcuse(store.meId(), ex[+b.dataset.x])));
